@@ -6,7 +6,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ \App\Models\Setting::getValue('system_title', 'Miles Tour - Travel and Tour Booking') }}</title>
-    <meta name="description" content="Miles Montego - A premium Bootstrap 5 template crafted for travel and tour booking. Tailored for travel agencies and booking platforms, it features flight, hotel, and tour reservations, and holiday packages.">
+    <meta name="description" content="@yield('meta_description', 'Miles Montego - A premium Bootstrap 5 template crafted for travel and tour booking. Tailored for travel agencies and booking platforms, it features flight, hotel, and tour reservations, and holiday packages.')">
     <meta name="keywords" content="travel booking template, tour booking, Bootstrap 5 travel template, Miles Montego, hotel booking, flights booking, holiday packages, tour agency website, travel agency template, travel HTML template, booking system, responsive travel template, Bootstrap travel website">
     <meta name="author" content="Dreams Technologies">
     <meta name="robots" content="index, follow">
@@ -19,11 +19,17 @@
         window.currentLocale = "{{ $currentLocale ?? 'en' }}";
     </script>
 
+@php
+    $__isAdminPage = request()->is('admin/*') || request()->routeIs('admin*') || (isset($page) && str_starts_with($page, 'admin'));
+@endphp
 @include('layout.partials.head-css')
+@if($__isAdminPage)
+<link rel="stylesheet" href="{{ URL::asset('build/css/admin-ui.css') }}">
+@endif
 </head>
 
 @if(!Route::is(['login','register','forgot-password','change-password','error-404','error-500','under-maintenance','coming-soon']))
-<body>
+<body @class(['mm-admin' => $__isAdminPage])>
 @endif
 
 @if(Route::is(['index','index-2','index-3','index-4','index-5','index-6', 'index-7']))
@@ -56,7 +62,7 @@
 @endif  
 
 @php
-    $isAdminPage = request()->is('admin/*') || request()->routeIs('admin*') || (isset($page) && str_starts_with($page, 'admin'));
+    $isAdminPage = $__isAdminPage;
     $isAgentPage = request()->is('agent/*') || request()->routeIs('agent.*') || (isset($page) && str_starts_with($page, 'agent'));
     $isDashboardPage = $isAdminPage || $isAgentPage;
     $excludeHeaderFooter = Route::is(['login','register','forgot-password','change-password','error-404','error-500','under-maintenance','coming-soon']) || $isDashboardPage;
@@ -72,6 +78,10 @@
 @include('agent-header')
 @endif
 @yield('content')
+@if($isAdminPage)
+    </div>{{-- /.mm-main --}}
+</div>{{-- /.mm-shell --}}
+@endif
 @if(!$excludeHeaderFooter)
 @include('layout.partials.footer')
 @endif
@@ -101,6 +111,10 @@
 @endif
 
 @include('layout.partials.vendor-scripts')
+
+@if($isAdminPage)
+<script src="{{ URL::asset('build/js/admin-ui.js') }}"></script>
+@endif
 
 @stack('scripts')
 
