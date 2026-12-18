@@ -36,6 +36,13 @@ class AmadeusHotelService
             return Cache::get($cacheKey);
         }
 
+        // A host that cannot resolve or connect will not start working on the
+        // next request. Stay off the network for a minute instead of paying
+        // the timeout on every page view.
+        if (Cache::has('amadeus_hotel_auth_unreachable')) {
+            return null;
+        }
+
         if (!$this->provider || !$this->provider->api_key || !$this->provider->api_secret) {
             Log::error('Amadeus credentials missing in database.');
             return null;
@@ -46,8 +53,8 @@ class AmadeusHotelService
             $baseUrl = rtrim($this->provider->endpoint, '/');
 
             $options = HttpClientOptions::secure([
-                'timeout'         => 60,
-                'connect_timeout' => 60,
+                'timeout'         => 10,
+                'connect_timeout' => 5,
             ]);
 
             if (env('HTTP_PROXY')) {
@@ -96,7 +103,28 @@ class AmadeusHotelService
 
             return trim($accessToken);
         } catch (\Exception $e) {
-            Log::error('Amadeus Auth Exception: ' . $e->getMessage());
+            $message = $e->getMessage();
+
+            $unreachable = stripos($message, 'Could not resolve host') !== false
+                || stripos($message, 'Connection timed out') !== false
+                || stripos($message, 'Connection refused') !== false
+                || stripos($message, 'cURL error 6') !== false
+                || stripos($message, 'cURL error 7') !== false;
+
+            if ($unreachable) {
+                Cache::put('amadeus_hotel_auth_unreachable', true, 60);
+
+                if (Cache::add('amadeus_hotel_unreachable_warned', true, 3600)) {
+                    Log::warning(
+                        'Amadeus host unreachable from this server: ' . $message
+                        . ' Check that the server resolves and can reach the provider endpoint,'
+                        . ' and that the endpoint matches the key type (test keys need test.api.amadeus.com, live keys need api.amadeus.com).'
+                    );
+                }
+            } else {
+                Log::error('Amadeus Auth Exception: ' . $message);
+            }
+
             return null;
         }
     }

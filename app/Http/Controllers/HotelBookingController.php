@@ -1816,6 +1816,8 @@ class HotelBookingController extends Controller
             'amenities' => [],
             'policies' => [],
             'room_types' => [],
+            'highlights' => [],
+            'services' => [],
             'location_details' => [
                 'address' => '',
                 'latitude' => null,
@@ -1869,8 +1871,149 @@ class HotelBookingController extends Controller
         
         // Calculate total price
         $hotel['total_price'] = ($hotel['price_per_night'] ?? 0) * ($hotel['search_context']['nights'] ?? 1) * ($rooms ?? 1);
+
+        // The view indexes policies by key and amenities by name, but the API,
+        // the trending mock and the database fallback each describe them
+        // differently. A single string in either place took the hotel page
+        // down with "Cannot access offset of type string on string".
+        $hotel['amenities'] = $this->normaliseAmenities($hotel['amenities'] ?? []);
+        $hotel['policies'] = $this->normalisePolicies($hotel['policies'] ?? []);
+
+        if (empty($hotel['room_types']) && !empty($hotel['rooms'])) {
+            $hotel['room_types'] = $this->normaliseRoomTypes($hotel['rooms']);
+        }
         
         return $hotel;
+    }
+
+    /**
+     * Every hotel source spells amenities differently: objects from the API,
+     * plain sentences from the trending mock. The view wants a name per item.
+     */
+    private function normaliseAmenities($amenities): array
+    {
+        if (!is_array($amenities)) {
+            return [];
+        }
+
+        $normalised = [];
+
+        foreach ($amenities as $amenity) {
+            if (is_string($amenity)) {
+                if (trim($amenity) !== '') {
+                    $normalised[] = ['name' => $amenity, 'type' => 'facility', 'description' => ''];
+                }
+                continue;
+            }
+
+            if (is_array($amenity)) {
+                $name = $amenity['name'] ?? $amenity['description'] ?? null;
+                if (is_array($name)) {
+                    $name = $name['text'] ?? null;
+                }
+                if (is_string($name) && trim($name) !== '') {
+                    $normalised[] = [
+                        'name' => $name,
+                        'type' => is_string($amenity['type'] ?? null) ? $amenity['type'] : 'facility',
+                        'description' => is_string($amenity['description'] ?? null) ? $amenity['description'] : '',
+                    ];
+                }
+            }
+        }
+
+        return $normalised;
+    }
+
+    /**
+     * Policies arrive as a keyed array from the API, as a list of sentences
+     * from the trending mock, and sometimes as one blob of text. The view
+     * reads check_in_time, check_out_time, guarantee, refundable and a list
+     * of cancellations, so anything else is mapped onto that shape.
+     */
+    private function normalisePolicies($policies): array
+    {
+        $normalised = [
+            'check_in_time' => '2:00 PM',
+            'check_out_time' => '11:00 AM',
+            'guarantee' => '',
+            'refundable' => false,
+            'cancellations' => [],
+        ];
+
+        if (is_string($policies)) {
+            $policies = preg_split('/\r\n|\n/', $policies) ?: [];
+        }
+
+        if (!is_array($policies)) {
+            return $normalised;
+        }
+
+        $isList = array_is_list($policies);
+
+        foreach ($policies as $key => $value) {
+            if (!$isList && is_string($key)) {
+                if ($key === 'cancellations') {
+                    $normalised['cancellations'] = is_array($value) ? $value : [];
+                } elseif ($key === 'refundable') {
+                    $normalised['refundable'] = (bool) $value;
+                } elseif (is_scalar($value)) {
+                    $normalised[$key] = $value;
+                }
+                continue;
+            }
+
+            if (!is_string($value) || trim($value) === '') {
+                continue;
+            }
+
+            $line = trim($value);
+            $colon = strpos($line, ':');
+            $label = $colon === false ? '' : strtolower(trim(substr($line, 0, $colon)));
+            $rest = $colon === false ? $line : trim(substr($line, $colon + 1));
+
+            if (str_contains($label, 'check-in')) {
+                $normalised['check_in_time'] = $rest;
+            } elseif (str_contains($label, 'check-out')) {
+                $normalised['check_out_time'] = $rest;
+            } else {
+                $normalised['cancellations'][] = ['description' => $line, 'deadline' => null];
+            }
+        }
+
+        return $normalised;
+    }
+
+    /**
+     * Rooms from the trending mock use "rooms"; the view reads "room_types".
+     */
+    private function normaliseRoomTypes($rooms): array
+    {
+        if (!is_array($rooms)) {
+            return [];
+        }
+
+        $normalised = [];
+
+        foreach ($rooms as $room) {
+            if (is_string($room)) {
+                $normalised[] = ['name' => $room, 'type' => $room, 'occupancy' => 'Room', 'description' => ''];
+                continue;
+            }
+
+            if (!is_array($room)) {
+                continue;
+            }
+
+            $name = $room['name'] ?? $room['type'] ?? 'Standard Room';
+            $normalised[] = [
+                'name' => is_string($name) ? $name : 'Standard Room',
+                'type' => is_string($room['type'] ?? null) ? $room['type'] : (is_string($name) ? $name : 'Standard Room'),
+                'occupancy' => $room['occupancy'] ?? (isset($room['max_occupancy']) ? $room['max_occupancy'] . ' Guests' : 'Room'),
+                'description' => is_string($room['description'] ?? null) ? $room['description'] : '',
+            ];
+        }
+
+        return $normalised;
     }
 
     /**
