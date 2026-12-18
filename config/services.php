@@ -87,4 +87,38 @@ return [
     'callback_url'    => env('PESAPAL_CALLBACK_URL'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Firebase (Montego Foods web client + Firestore writes)
+    |--------------------------------------------------------------------------
+    | The admin foods page needs the Firebase web app config in the browser.
+    | These are project identifiers, not service credentials, but they are
+    | still configuration: keep them in .env so the repo holds no values.
+    */
+    'firebase' => [
+        'web' => [
+            'apiKey'            => env('FIREBASE_WEB_API_KEY'),
+            'authDomain'        => env('FIREBASE_AUTH_DOMAIN'),
+            'databaseURL'       => env('FIREBASE_DATABASE_URL'),
+            'projectId'         => env('FIREBASE_PROJECT_ID'),
+            'storageBucket'     => env('FIREBASE_STORAGE_BUCKET'),
+            'messagingSenderId' => env('FIREBASE_MESSAGING_SENDER_ID'),
+            'appId'             => env('FIREBASE_WEB_APP_ID'),
+            'measurementId'     => env('FIREBASE_MEASUREMENT_ID'),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Montego Foods Node API
+    |--------------------------------------------------------------------------
+    | Server-to-server calls to the Express backend that serves the mobile
+    | app. The shared secret must never reach the browser; admin actions are
+    | proxied through Laravel so it stays on the server.
+    */
+    'montego_api' => [
+        'base_url' => env('MONTEGO_API_URL', env('NODE_BACKEND_URL', 'https://milesmontego.com/api')),
+        'secret'   => env('MONTEGO_API_SECRET'),
+    ],
+
 ];

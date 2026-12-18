@@ -81,50 +81,117 @@
 
                     <!-- Meals management -->
                     <div class="card mb-4">
-                        <div class="card-header d-flex align-items-center justify-content-between">
-                            <h5 class="mb-0">
-                                <i class="isax isax-box me-2"></i>Meals Management
-                            </h5>
-                            <button class="btn btn-sm btn-outline-primary" onclick="refreshMeals()">
-                                <i class="isax isax-refresh me-1"></i>Refresh
-                            </button>
-                        </div>
-                        <div class="card-body p-0">
-                            <div class="table-responsive">
-                                <table class="table table-hover mb-0">
-                                    <thead>
-                                        <tr>
-                                            <th>Name</th>
-                                            <th>Category</th>
-                                            <th>Price (KSh)</th>
-                                            <th>Status</th>
-                                            <th>Featured</th>
-                                            <th>Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="mealsBody">
-                                        <tr>
-                                            <td colspan="6" class="text-center py-5 text-muted">
-                                                <div class="spinner-border spinner-border-sm" role="status">
-                                                    <span class="visually-hidden">Loading...</span>
-                                                </div>
-                                                Loading meals...
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
+                        <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div>
+                                <h5 class="mb-1">
+                                    <i class="isax isax-box me-2"></i>Meals Management
+                                </h5>
+                                <p class="text-muted small mb-0">Anything saved here is published to the app menu right away.</p>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button class="btn btn-sm btn-outline-primary" onclick="window.publishAllMeals(this)">
+                                    <i class="isax isax-send-2 me-1"></i>Publish all to app
+                                </button>
+                                <button class="btn btn-sm btn-outline-secondary" onclick="window.checkFirestoreConnection(this)">
+                                    <i class="isax isax-health me-1"></i>Check app connection
+                                </button>
+                                <button class="btn btn-sm btn-outline-secondary" onclick="window.refreshMeals(this)">
+                                    <i class="isax isax-refresh me-1"></i>Refresh
+                                </button>
+                                <button class="btn btn-sm btn-primary" onclick="showAddMeal()">
+                                    <i class="isax isax-add me-2"></i>Add Meal
+                                </button>
                             </div>
                         </div>
-                        <div class="card-footer d-flex justify-content-between align-items-center">
+
+                        <div class="card-body pb-0">
+                            <div class="row g-2 align-items-center mb-3">
+                                <div class="col-lg-5">
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text bg-white"><i class="isax isax-search-normal-1"></i></span>
+                                        <input type="search" class="form-control" id="mealsSearch"
+                                               placeholder="Search meals, restaurants or cuisine"
+                                               oninput="window.applyMealsFilter()">
+                                    </div>
+                                </div>
+                                <div class="col-6 col-lg-3">
+                                    <select class="form-select form-select-sm" id="mealsCategoryFilter" onchange="window.applyMealsFilter()">
+                                        <option value="">All categories</option>
+                                    </select>
+                                </div>
+                                <div class="col-6 col-lg-2">
+                                    <select class="form-select form-select-sm" id="mealsSyncFilter" onchange="window.applyMealsFilter()">
+                                        <option value="">Any status</option>
+                                        <option value="published">In the app</option>
+                                        <option value="unpublished">Not in the app</option>
+                                    </select>
+                                </div>
+                                <div class="col-lg-2 text-lg-end">
+                                    <small class="text-muted" id="mealsFilterCount">0 meals</small>
+                                </div>
+                            </div>
+
+                            <div class="alert alert-warning d-flex align-items-start gap-2 d-none" id="mealsSyncNotice">
+                                <i class="isax isax-warning-2 mt-1"></i>
+                                <div class="small" id="mealsSyncNoticeText"></div>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th style="min-width:240px">Meal</th>
+                                        <th>Category</th>
+                                        <th class="text-end">Price</th>
+                                        <th>Delivery</th>
+                                        <th>App status</th>
+                                        <th class="text-center">Live</th>
+                                        <th class="text-end">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="mealsBody">
+                                    <tr>
+                                        <td colspan="7" class="text-center py-5 text-muted">
+                                            <div class="spinner-border spinner-border-sm me-2" role="status">
+                                                <span class="visually-hidden">Loading...</span>
+                                            </div>
+                                            Loading meals...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <div class="btn-group">
                                 <button type="button" class="btn btn-sm btn-outline-secondary" id="prevMealsBtn" onclick="window.prevMealsPage()" disabled>Previous</button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" id="nextMealsBtn" onclick="window.nextMealsPage()">Next</button>
                             </div>
-                            <div class="input-group input-group-sm" style="width: 220px;">
+                            <div class="input-group input-group-sm" style="width: 200px;">
                                 <input type="number" min="1" id="mealsJumpInput" class="form-control" value="1" placeholder="Page" />
                                 <button type="button" class="btn btn-outline-secondary" onclick="window.jumpMealsPage()">Go</button>
                             </div>
                             <small class="text-muted" id="mealsPageInfo">Page 1 of 1</small>
+                        </div>
+                    </div>
+
+                                        <!-- Firestore connection check -->
+                    <div class="modal fade" id="mfProbeModal" tabindex="-1" aria-labelledby="mfProbeTitle">
+                        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title" id="mfProbeTitle">App connection check</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <div id="mfProbeSummary" class="mb-3"></div>
+                                    <ul class="list-unstyled mb-0" id="mfProbeSteps"></ul>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -455,8 +522,12 @@
                             <input type="number" class="form-control" id="fPrice" placeholder="850" step="0.01">
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">Delivery Price</label>
-                            <input type="text" class="form-control" id="fDeliveryPrice" placeholder="KSh 150">
+                            <label class="form-label">Delivery Fee</label>
+                            <div class="input-group">
+                                <span class="input-group-text">KSh</span>
+                                <input type="number" class="form-control" id="fDeliveryPrice" placeholder="150" min="0" step="1" inputmode="decimal">
+                            </div>
+                            <small class="form-text text-muted">Leave empty for free delivery.</small>
                         </div>
                     </div>
 
@@ -478,8 +549,14 @@
 
                     <div class="mb-3">
                         <label class="form-label">Image URL</label>
-                        <input type="url" class="form-control" id="fImage" placeholder="https://... (paste direct image link)">
-                        <small class="form-text text-muted">Paste a direct link to an image</small>
+                        <div class="input-group">
+                            <input type="url" class="form-control" id="fImage" placeholder="https://... (paste direct image link)" oninput="window.previewMealImage()">
+                            <button class="btn btn-outline-secondary" type="button" onclick="window.previewMealImage()">Preview</button>
+                        </div>
+                        <small class="form-text text-muted">Paste a direct link to an image. This is what customers see in the app.</small>
+                        <div class="mt-2 d-none" id="fImagePreviewWrap">
+                            <img id="fImagePreview" alt="Meal preview" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px">
+                        </div>
                     </div>
 
                     <div class="mb-3">
@@ -543,7 +620,7 @@
                 </div>
                 <div class="modal-footer border-top">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="button" class="btn btn-primary" onclick="saveMeal()">Save Meal</button>
+                    <button type="button" class="btn btn-primary" id="saveMealBtn" onclick="saveMeal()">Save Meal</button>
                 </div>
             </div>
         </div>
@@ -564,37 +641,42 @@
                } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 
         // ── FIREBASE CONFIG ──────────────────────────────────────────────────
-        const firebaseConfig = {
-            apiKey: "AIzaSyDgndB5gCVaQCcU88KUtOYU0MZa4dyfyI0",
-            authDomain: "montego-foods.firebaseapp.com",
-            databaseURL: "https://montego-foods-default-rtdb.europe-west1.firebasedatabase.app",
-            projectId: "montego-foods",
-            storageBucket: "montego-foods.firebasestorage.app",
-            messagingSenderId: "1051887050655",
-            appId: "1:1051887050655:web:1f1016168bdd06bc76e7aa",
-            measurementId: "G-E86NW5RFBB"
-        };
+        // Values come from .env via config/services.php -> services.firebase.web.
+        // Nothing here is hardcoded, so the repository carries no project values.
+        const firebaseConfig = @json(config('services.firebase.web'));
+        const firebaseConfigured = Boolean(firebaseConfig && firebaseConfig.apiKey && firebaseConfig.projectId);
 
-        const app    = initializeApp(firebaseConfig);
-        const db     = getFirestore(app);
-        const dbLite = getFirestoreLite(app);
-        const auth   = getAuth(app);
+        const app    = firebaseConfigured ? initializeApp(firebaseConfig) : null;
+        const db     = app ? getFirestore(app) : null;
+        const dbLite = app ? getFirestoreLite(app) : null;
+        const auth   = app ? getAuth(app) : null;
 
-        // ── ADMIN AUTH GATE ──────────────────────────────────────────────────
-        onAuthStateChanged(auth, async (user) => {
-            if (user) {
-                // Force refresh to get latest custom claims
-                const token = await user.getIdTokenResult(true);
-                if (token.claims.admin) {
-                    initBootstrapModals();
-                    setupRealtimeListeners();
+        function showFirebaseConfigBanner() {
+            const banner = document.createElement('div');
+            banner.className = 'alert alert-warning d-flex align-items-start gap-2 m-3';
+            banner.innerHTML = `<i class="isax isax-warning-2 mt-1"></i>
+                <div class="small"><strong>Live orders, riders and push notifications are offline.</strong>
+                The Firebase web config is missing from .env (FIREBASE_WEB_API_KEY and friends).
+                Meals still save and publish normally.</div>`;
+            document.querySelector('.content .container-fluid')?.prepend(banner);
+        }
+
+        // ── FIREBASE SESSION ─────────────────────────────────────────────────
+        // Laravel's auth + admin middleware is the real gate for this page: it
+        // already refused the request if you are not an administrator. Firebase
+        // auth here only establishes the session that Firestore security rules
+        // expect for orders, riders and app notifications.
+        if (firebaseConfigured) {
+            onAuthStateChanged(auth, (user) => {
+                if (user) {
+                    document.getElementById('authOverlay')?.remove();
                 } else {
-                    document.body.innerHTML = '<div class="d-flex align-items-center justify-content-center vh-100"><div class="text-center"><h4 class="text-danger">Access Denied</h4><p>Your account does not have admin privileges.</p></div></div>';
+                    showLoginOverlay();
                 }
-            } else {
-                showLoginOverlay();
-            }
-        });
+            });
+        } else {
+            showFirebaseConfigBanner();
+        }
 
         function showLoginOverlay() {
             const overlay = document.createElement('div');
@@ -606,7 +688,7 @@
                         <h5 class="mb-1">🍽️ Montego Foods Admin</h5>
                         <p class="text-muted small mb-3">Sign in to continue</p>
                         <div class="mb-3">
-                            <input type="email" id="adminEmail" class="form-control" placeholder="Email" value="macleansmatanyi@gmail.com">
+                            <input type="email" id="adminEmail" class="form-control" placeholder="Email" autocomplete="username">
                         </div>
                         <div class="mb-3">
                             <input type="password" id="adminPassword" class="form-control" placeholder="Password">
@@ -681,10 +763,15 @@
 
         // ── SETUP REAL-TIME LISTENERS ──────────────────────────────────────
         async function setupRealtimeListeners() {
+            // Meals are served by Laravel, so they load whether or not Firebase is up.
+            await Promise.allSettled([loadMealsData()]);
+            renderMealsPage();
+
+            if (!firebaseConfigured) return;
+
             listenNotifications();
             listenRiders();
-            await Promise.allSettled([loadMealsData(), fetchOrdersTotalCount()]);
-            renderMealsPage();
+            fetchOrdersTotalCount();
             listenOrdersPage();
         }
 
@@ -717,7 +804,10 @@
                 category: row.category || 'Mains',
                 price: row.price,
                 deliveryPrice: row.delivery_price || '',
+                deliveryFee: row.delivery_fee != null ? Number(row.delivery_fee) : 0,
                 deliveryMinutes: row.delivery_minutes,
+                toppingOptions: Array.isArray(row.topping_options) ? row.topping_options : [],
+                firebaseSynced: row.firebase_synced === true,
                 restaurant: row.restaurant || '',
                 description: row.description || '',
                 imageUrl: row.image_url || '',
@@ -743,6 +833,7 @@
                 image_url: meal.imageUrl,
                 cuisine_tag: meal.cuisineTag,
                 customization_groups: meal.customizationGroups,
+                topping_options: meal.toppingOptions || [],
                 available: meal.available,
                 featured: meal.featured,
                 most_loved: meal.mostLoved,
@@ -766,16 +857,79 @@
             }
         }
 
+        function filteredMeals() {
+            const term = (document.getElementById('mealsSearch')?.value || '').trim().toLowerCase();
+            const category = document.getElementById('mealsCategoryFilter')?.value || '';
+            const sync = document.getElementById('mealsSyncFilter')?.value || '';
+
+            return mealsAllData.filter(meal => {
+                if (category && (meal.category || '') !== category) return false;
+                if (sync === 'published' && !meal.firebaseSynced) return false;
+                if (sync === 'unpublished' && meal.firebaseSynced) return false;
+                if (!term) return true;
+
+                return [meal.name, meal.restaurant, meal.cuisineTag, meal.category, meal.description]
+                    .filter(Boolean).join(' ').toLowerCase().includes(term);
+            });
+        }
+
         function renderMealsPage() {
+            const rows = filteredMeals();
+            mealsTotalCount = rows.length;
+            mealsTotalPages = Math.max(1, Math.ceil(mealsTotalCount / mealsPageSize));
+
+            if (mealsPage > mealsTotalPages - 1) mealsPage = mealsTotalPages - 1;
+            if (mealsPage < 0) mealsPage = 0;
+
             const start = mealsPage * mealsPageSize;
-            const pageItems = mealsAllData.slice(start, start + mealsPageSize);
+            const pageItems = rows.slice(start, start + mealsPageSize);
             mealsHasMore = start + mealsPageSize < mealsTotalCount;
 
             mealsCache = {};
             pageItems.forEach(meal => { mealsCache[meal.id] = meal; });
 
-            updateMealsTable(pageItems);
+            updateMealsTable(pageItems, rows.length);
             updateMealsPageControls();
+            renderMealsCategoryFilter();
+            renderMealsSyncNotice();
+        }
+
+        function renderMealsCategoryFilter() {
+            const select = document.getElementById('mealsCategoryFilter');
+            if (!select) return;
+
+            const current = select.value;
+            const categories = Array.from(new Set(mealsAllData.map(m => m.category).filter(Boolean))).sort();
+
+            select.innerHTML = '<option value="">All categories</option>' + categories
+                .map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+                .join('');
+
+            select.value = categories.includes(current) ? current : '';
+        }
+
+        function renderMealsSyncNotice() {
+            const notice = document.getElementById('mealsSyncNotice');
+            const text = document.getElementById('mealsSyncNoticeText');
+            if (!notice || !text) return;
+
+            const unpublished = mealsAllData.filter(m => !m.firebaseSynced).length;
+            const messages = [];
+
+            if (!firebaseConfigured) {
+                messages.push('Firebase is not configured on the server, so meals cannot be published to the app from this page.');
+            }
+            if (unpublished > 0) {
+                messages.push(`${unpublished} meal${unpublished === 1 ? ' is' : 's are'} not in the app yet. Use "Publish all to app" to catch up.`);
+            }
+
+            if (!messages.length) {
+                notice.classList.add('d-none');
+                return;
+            }
+
+            text.textContent = messages.join(' ');
+            notice.classList.remove('d-none');
         }
 
         async function refreshMealsData() {
@@ -826,55 +980,94 @@
         }
 
         // ── MEALS MANAGEMENT ─────────────────────────────────────────────
-        function updateMealsTable(meals) {
+        function mealThumb(meal) {
+            if (!meal.imageUrl) {
+                return '<span class="d-inline-flex align-items-center justify-content-center bg-light text-muted" style="width:44px;height:44px;border-radius:10px"><i class="isax isax-image"></i></span>';
+            }
+            const safe = escapeHtml(meal.imageUrl);
+            return `<img src="${safe}" alt="" loading="lazy" style="width:44px;height:44px;object-fit:cover;border-radius:10px" onerror="this.style.visibility='hidden'">`;
+        }
+
+        function mealTagBadges(meal) {
+            const badges = [];
+            if (meal.mostLoved) badges.push('<span class="badge bg-danger-light text-danger">Most loved</span>');
+            if (meal.todayOffer) badges.push('<span class="badge bg-warning-light text-warning">Today&rsquo;s offer</span>');
+            if (meal.isNew) badges.push('<span class="badge bg-info-light text-info">New</span>');
+            if (meal.featured) badges.push('<span class="badge bg-primary-light text-primary">Featured</span>');
+            return badges.length ? `<div class="d-flex flex-wrap gap-1 mt-1">${badges.join('')}</div>` : '';
+        }
+
+        function updateMealsTable(meals, totalRows) {
             try {
                 const tbody = document.getElementById('mealsBody');
-                tbody.innerHTML = '';
+                const countEl = document.getElementById('mealsFilterCount');
+
+                if (countEl) {
+                    countEl.textContent = `${totalRows} meal${totalRows === 1 ? '' : 's'}`;
+                }
+
+                document.getElementById('statMeals').textContent = mealsAllData.length;
+                document.getElementById('statAvailable').textContent = mealsAllData.filter(m => m.available).length;
+                document.getElementById('statFeatured').textContent = mealsAllData.filter(m => m.featured).length;
 
                 if (!meals.length) {
-                    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-5 text-muted">No meals found on page ${mealsPage + 1}</td></tr>`;
-                    if (mealsPage === 0) {
-                        document.getElementById('statMeals').textContent = '0';
-                        document.getElementById('statAvailable').textContent = '0';
-                        document.getElementById('statFeatured').textContent = '0';
-                    }
+                    const filtered = mealsAllData.length > 0;
+                    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-5 text-muted">
+                        <i class="isax isax-search-status fs-3 d-block mb-2"></i>
+                        ${filtered
+                            ? 'No meals match this search or filter.'
+                            : 'No meals yet. Add the first one to publish it to the app.'}
+                    </td></tr>`;
                     return;
                 }
 
-                let available = 0;
-                let featured = 0;
+                tbody.innerHTML = meals.map(meal => {
+                    const appStatus = meal.firebaseSynced
+                        ? '<span class="badge bg-success-light text-success"><i class="isax isax-tick-circle me-1"></i>In the app</span>'
+                        : `<button class="btn btn-sm btn-outline-warning" onclick="window.publishMeal('${meal.id}', this)">
+                               <i class="isax isax-refresh me-1"></i>Publish
+                           </button>`;
 
-                meals.forEach(meal => {
-                    if (meal.available) available++;
-                    if (meal.featured) featured++;
+                    const delivery = meal.deliveryFee > 0
+                        ? `KSh ${meal.deliveryFee.toLocaleString()}`
+                        : '<span class="text-muted">Free</span>';
 
-                    const statusBadge = meal.available
-                        ? '<span class="badge bg-success-light text-success">Available</span>'
-                        : '<span class="badge bg-danger-light text-danger">Hidden</span>';
-
-                    tbody.innerHTML += `
+                    return `
                         <tr>
-                            <td><strong>${escapeHtml(meal.name || '-')}</strong></td>
-                            <td>${escapeHtml(meal.category || '-')}</td>
-                            <td>KSh ${parseFloat(meal.price || 0).toFixed(2)}</td>
-                            <td>${statusBadge}</td>
-                            <td>${meal.featured ? '<i class="isax isax-star5 text-warning"></i> Yes' : 'No'}</td>
                             <td>
-                                <div class="d-flex gap-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    ${mealThumb(meal)}
+                                    <div>
+                                        <div class="fw-semibold">${escapeHtml(meal.name || '-')}</div>
+                                        <div class="text-muted small">${escapeHtml(meal.restaurant || 'Montego Foods')}</div>
+                                        ${mealTagBadges(meal)}
+                                    </div>
+                                </div>
+                            </td>
+                            <td><span class="badge bg-light text-dark">${escapeHtml(meal.category || '-')}</span></td>
+                            <td class="text-end fw-semibold">KSh ${Number(meal.price || 0).toLocaleString()}</td>
+                            <td class="small text-muted">${delivery}${meal.deliveryMinutes ? ` · ${meal.deliveryMinutes} min` : ''}</td>
+                            <td>${appStatus}</td>
+                            <td class="text-center">
+                                <div class="form-check form-switch d-inline-block">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           ${meal.available ? 'checked' : ''}
+                                           aria-label="Show ${escapeHtml(meal.name)} on the menu"
+                                           onchange="window.toggleMealAvailability('${meal.id}', this.checked)">
+                                </div>
+                            </td>
+                            <td class="text-end">
+                                <div class="d-flex justify-content-end gap-2">
                                     <button class="btn btn-sm btn-outline-primary" onclick="window.editMeal('${meal.id}')" title="Edit">
                                         <i class="isax isax-edit me-1"></i>Edit
                                     </button>
                                     <button class="btn btn-sm btn-outline-danger" onclick="window.deleteMeal('${meal.id}', '${escapeHtml(meal.name)}')" title="Delete">
-                                        <i class="isax isax-trash me-1"></i>Delete
+                                        <i class="isax isax-trash"></i>
                                     </button>
                                 </div>
                             </td>
                         </tr>`;
-                });
-
-                document.getElementById('statMeals').textContent = meals.length;
-                document.getElementById('statAvailable').textContent = available;
-                document.getElementById('statFeatured').textContent = featured;
+                }).join('');
             } catch (error) {
                 console.error('Error updating meals table:', error);
             }
@@ -1035,15 +1228,18 @@
             listenOrdersPage();
         };
 
-        window.refreshMeals = async function() {
-            const btn = event.target.closest('button');
-            btn.disabled = true;
-            btn.innerHTML = '<i class="isax isax-refresh me-1"></i>Refreshing...';
+        window.refreshMeals = async function (btn) {
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="isax isax-refresh me-1"></i>Refreshing...';
+            }
 
             await refreshMealsData();
 
-            btn.disabled = false;
-            btn.innerHTML = '<i class="isax isax-refresh me-1"></i>Refresh';
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="isax isax-refresh me-1"></i>Refresh';
+            }
         };
 
         window.showAddMeal = function() {
@@ -1052,7 +1248,8 @@
             document.getElementById('fName').value = '';
             document.getElementById('fCategory').value = 'Mains';
             document.getElementById('fPrice').value = '';
-            document.getElementById('fDeliveryPrice').value = 'KSh 150';
+            document.getElementById('fDeliveryPrice').value = '150';
+            window.previewMealImage();
             document.getElementById('fDeliveryMins').value = '30';
             document.getElementById('fRestaurant').value = 'Montego Foods';
             document.getElementById('fDesc').value = '';
@@ -1081,7 +1278,8 @@
             document.getElementById('fName').value = meal.name || '';
             document.getElementById('fCategory').value = meal.category || 'Mains';
             document.getElementById('fPrice').value = meal.price || '';
-            document.getElementById('fDeliveryPrice').value = meal.deliveryPrice || 'KSh 150';
+            document.getElementById('fDeliveryPrice').value = (meal.deliveryFee > 0 ? meal.deliveryFee : '');
+            window.previewMealImage();
             document.getElementById('fDeliveryMins').value = meal.deliveryMinutes || '30';
             document.getElementById('fRestaurant').value = meal.restaurant || 'Montego Foods';
             document.getElementById('fDesc').value = meal.description || '';
@@ -1282,25 +1480,34 @@
         }
         try { window.capitalizeStatus = capitalizeStatus; } catch (e) { /* ignore in strict contexts */ }
 
-        window.saveMeal = async function() {
+        window.previewMealImage = function () {
+            const url = document.getElementById('fImage').value.trim();
+            const wrap = document.getElementById('fImagePreviewWrap');
+            const img = document.getElementById('fImagePreview');
+
+            if (!url) {
+                wrap.classList.add('d-none');
+                img.removeAttribute('src');
+                return;
+            }
+
+            img.src = url;
+            wrap.classList.remove('d-none');
+            img.onerror = () => wrap.classList.add('d-none');
+        };
+
+        window.saveMeal = async function () {
+            const btn = document.getElementById('saveMealBtn');
             const name = document.getElementById('fName').value.trim();
             const price = parseFloat(document.getElementById('fPrice').value);
             const customizationGroups = collectCustomizationGroups();
 
-            if (!name || !price) {
-                alert('Please fill in Name and Price fields');
-                return;
-            }
+            if (!name) { showToast('Give the meal a name.', 'warning'); document.getElementById('fName').focus(); return; }
+            if (!price || price <= 0) { showToast('Enter a price greater than zero.', 'warning'); document.getElementById('fPrice').focus(); return; }
 
             for (const group of customizationGroups) {
-                if (!group.title) {
-                    alert('Please enter a section title for each customization group.');
-                    return;
-                }
-                if (!group.options.length) {
-                    alert(`Please add at least one option for "${group.title}".`);
-                    return;
-                }
+                if (!group.title) { showToast('Every customization section needs a title.', 'warning'); return; }
+                if (!group.options.length) { showToast(`Add at least one option for "${group.title}".`, 'warning'); return; }
             }
 
             const meal = {
@@ -1308,7 +1515,7 @@
                 category: document.getElementById('fCategory').value,
                 price: price,
                 deliveryPrice: document.getElementById('fDeliveryPrice').value.trim(),
-                deliveryMinutes: parseInt(document.getElementById('fDeliveryMins').value) || 30,
+                deliveryMinutes: parseInt(document.getElementById('fDeliveryMins').value, 10) || 30,
                 restaurant: document.getElementById('fRestaurant').value.trim(),
                 description: document.getElementById('fDesc').value.trim(),
                 imageUrl: document.getElementById('fImage').value.trim(),
@@ -1324,42 +1531,174 @@
             const mealId = document.getElementById('mealId').value;
             const payload = mapMealToApi(meal);
 
+            if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+
             try {
-                if (mealId) {
-                    await apiFetch(`/admin-montego-foods/meals/${mealId}`, {
-                        method: 'PUT',
-                        body: JSON.stringify(payload),
-                    });
+                const res = mealId
+                    ? await apiFetch(`/admin-montego-foods/meals/${mealId}`, { method: 'PUT', body: JSON.stringify(payload) })
+                    : await apiFetch('/admin-montego-foods/meals', { method: 'POST', body: JSON.stringify(payload) });
+
+                mealModal.hide();
+
+                if (res.firebase_synced) {
+                    showToast(res.message || `Meal ${mealId ? 'updated' : 'added'} and published to the app.`, 'success');
                 } else {
-                    await apiFetch('/admin-montego-foods/meals', {
-                        method: 'POST',
-                        body: JSON.stringify(payload),
-                    });
+                    // Saved here but the app copy did not update: say so plainly.
+                    showToast(res.message || 'Saved here, but the app copy did not update.', 'warning');
                 }
 
-                showSuccessAlert(`Meal ${mealId ? 'updated' : 'added'} successfully!`);
-                mealModal.hide();
                 await refreshMealsData();
             } catch (error) {
                 console.error('Error saving meal:', error);
-                alert('Error saving meal: ' + error.message);
+                showToast('Could not save the meal: ' + error.message, 'danger');
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = 'Save Meal'; }
             }
         };
 
         window.deleteMeal = async function(id, name) {
-            if (!confirm(`Delete "${name}"? This action cannot be undone.`)) return;
+            if (!confirm(`Delete "${name}"? This removes it from the app too.`)) return;
 
             try {
                 await apiFetch(`/admin-montego-foods/meals/${id}`, { method: 'DELETE' });
-                showSuccessAlert(`Meal "${name}" deleted successfully!`);
+                showToast(`"${name}" deleted.`, 'success');
                 await refreshMealsData();
             } catch (error) {
                 console.error('Error deleting meal:', error);
-                alert('Error deleting meal: ' + error.message);
+                showToast('Could not delete the meal: ' + error.message, 'danger');
+            }
+        };
+
+        window.applyMealsFilter = function () {
+            mealsPage = 0;
+            renderMealsPage();
+        };
+
+        window.publishMeal = async function (id, btn) {
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+            }
+
+            try {
+                const res = await apiFetch(`/admin-montego-foods/meals/${id}/publish`, { method: 'POST' });
+                showToast(res.message || 'Published to the app.', res.firebase_synced ? 'success' : 'warning');
+                await refreshMealsData();
+            } catch (error) {
+                showToast('Could not publish: ' + error.message, 'danger');
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="isax isax-refresh me-1"></i>Publish';
+                }
+            }
+        };
+
+        window.publishAllMeals = async function (btn) {
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Publishing...';
+            }
+
+            try {
+                const res = await apiFetch('/admin-montego-foods/meals/publish-all', { method: 'POST' });
+                showToast(res.message || 'Done.', res.failed ? 'warning' : 'success');
+                await refreshMealsData();
+            } catch (error) {
+                showToast('Publish failed: ' + error.message, 'danger');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="isax isax-send-2 me-1"></i>Publish all to app';
+                }
+            }
+        };
+
+        window.checkFirestoreConnection = async function (btn) {
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Checking...';
+            }
+
+            try {
+                const res = await apiFetch('/admin-montego-foods/firestore-check', { method: 'GET' });
+
+                const summary = document.getElementById('mfProbeSummary');
+                summary.className = res.ok ? 'alert alert-success mb-3' : 'alert alert-danger mb-3';
+                summary.textContent = res.summary || 'No summary returned.';
+
+                document.getElementById('mfProbeSteps').innerHTML = (res.steps || []).map(step => `
+                    <li class="d-flex align-items-start gap-2 py-2 border-bottom">
+                        <i class="isax ${step.ok ? 'isax-tick-circle text-success' : 'isax-close-circle text-danger'} mt-1"></i>
+                        <div>
+                            <div class="fw-semibold">${escapeHtml(step.step)}</div>
+                            <div class="text-muted small">${escapeHtml(step.detail || '')}</div>
+                        </div>
+                    </li>`).join('');
+
+                const modalEl = document.getElementById('mfProbeModal');
+                if (window.bootstrap && modalEl) {
+                    new window.bootstrap.Modal(modalEl).show();
+                }
+            } catch (error) {
+                showToast('Could not run the check: ' + error.message, 'danger');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="isax isax-health me-1"></i>Check app connection';
+                }
+            }
+        };
+
+        window.toggleMealAvailability = async function (id, available) {
+            const meal = mealsCache[id];
+            if (!meal) return;
+
+            try {
+                const res = await apiFetch(`/admin-montego-foods/meals/${id}`, {
+                    method: 'PUT',
+                    body: JSON.stringify(mapMealToApi({ ...meal, available })),
+                });
+
+                showToast(available ? 'Meal is live on the menu.' : 'Meal hidden from the menu.', 'success');
+
+                if (res.firebase_synced === false) {
+                    showToast(res.message || 'Saved, but the app copy did not update.', 'warning');
+                }
+
+                await refreshMealsData();
+            } catch (error) {
+                showToast('Could not update the meal: ' + error.message, 'danger');
+                await refreshMealsData();
             }
         };
 
         // ── UTILITY FUNCTIONS ──────────────────────────────────────────────
+        function showToast(message, type = 'success') {
+            const tones = {
+                success: 'alert-success',
+                warning: 'alert-warning',
+                danger: 'alert-danger',
+                info: 'alert-info',
+            };
+            const icons = {
+                success: 'isax-tick-square',
+                warning: 'isax-warning-2',
+                danger: 'isax-close-circle',
+                info: 'isax-info-circle',
+            };
+
+            const el = document.createElement('div');
+            el.className = `alert ${tones[type] || tones.success} alert-dismissible fade show position-fixed top-0 start-50 translate-middle-x mt-3 shadow`;
+            el.style.zIndex = '9999';
+            el.style.maxWidth = '520px';
+            el.setAttribute('role', 'status');
+            el.innerHTML = `<i class="isax ${icons[type] || icons.success} me-2"></i>${escapeHtml(message)}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>`;
+            document.body.appendChild(el);
+
+            setTimeout(() => el.remove(), type === 'danger' ? 7000 : 4200);
+        }
+
         function showSuccessAlert(message) {
             const successAlert = document.createElement('div');
             successAlert.className = 'alert alert-success alert-dismissible fade show position-fixed top-0 start-50 translate-middle-x mt-3';
@@ -1653,9 +1992,15 @@
                 newBtn.textContent = 'Deleting...';
                 window._confirmDeleteModal?.hide();
                 try {
-                    const res = await fetch(`https://milesmontego.com/api/montego/riders/${id}/delete`, {
+                    // Proxied through Laravel so the Node API secret stays on the server.
+                    const res = await fetch('{{ url('/admin-montego-foods/riders') }}/' + encodeURIComponent(id) + '/delete', {
                         method: 'POST',
-                        headers: { 'Authorization': 'Bearer montego_secret_2024_xK9pL3mN', 'Content-Type': 'application/json' },
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': getCsrfToken(),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
                     });
                     let data;
                     try { data = await res.json(); } catch (_) { data = {}; }

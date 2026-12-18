@@ -747,6 +747,24 @@ Route::delete('/admin-montego-foods/meals/{meal}', [App\Http\Controllers\Admin\A
     ->middleware(['auth', 'admin'])
     ->name('admin-montego-foods.meals.destroy');
 
+// Re-publish a meal (or the whole menu) to the app when Firestore was unreachable at save time
+Route::get('/admin-montego-foods/firestore-check', [App\Http\Controllers\Admin\AdminMontegoFoodsController::class, 'firestoreCheck'])
+    ->middleware(['auth', 'admin'])
+    ->name('admin-montego-foods.firestore-check');
+
+Route::post('/admin-montego-foods/meals/publish-all', [App\Http\Controllers\Admin\AdminMontegoFoodsController::class, 'mealsPublishAll'])
+    ->middleware(['auth', 'admin'])
+    ->name('admin-montego-foods.meals.publish-all');
+
+Route::post('/admin-montego-foods/meals/{meal}/publish', [App\Http\Controllers\Admin\AdminMontegoFoodsController::class, 'mealsPublish'])
+    ->middleware(['auth', 'admin'])
+    ->name('admin-montego-foods.meals.publish');
+
+// Rider actions are proxied server-side so the Node API secret never reaches the browser
+Route::post('/admin-montego-foods/riders/{uid}/delete', [App\Http\Controllers\Admin\AdminMontegoRiderController::class, 'destroy'])
+    ->middleware(['auth', 'admin'])
+    ->name('admin-montego-foods.riders.delete');
+
 Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/admin-settings', [App\Http\Controllers\AdminSettingsController::class, 'index'])->name('admin-settings');
     Route::post('/admin-settings', [App\Http\Controllers\AdminSettingsController::class, 'update'])->name('admin-settings.update');

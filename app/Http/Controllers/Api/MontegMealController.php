@@ -78,17 +78,28 @@ class MontegMealController extends Controller
             'customization_groups.*.options.*.label' => 'nullable|string|max:255',
             'customization_groups.*.options.*.priceDelta' => 'nullable|numeric',
             'customization_groups.*.options.*.isDefault' => 'sometimes|boolean',
+            'topping_options' => 'nullable|array',
             'available' => 'boolean',
             'featured' => 'boolean',
+            'most_loved' => 'boolean',
+            'today_offer' => 'boolean',
+            'is_new' => 'boolean',
             'firebase_id' => 'nullable|unique:montego_meals,firebase_id',
         ]);
 
         $meal = MontegMeal::create($validated);
 
+        // A meal created through the API must reach the app exactly like one
+        // created on the admin page, so both paths publish the same document.
+        $synced = $meal->publishToApp();
+
         return response()->json([
             'success' => true,
-            'message' => 'Meal created successfully',
-            'data' => $meal,
+            'message' => $synced
+                ? 'Meal created and published to the app'
+                : 'Meal created, but it did not reach the app: ' . (\App\Services\FirestoreService::lastError() ?? 'unknown reason'),
+            'firebase_synced' => $synced,
+            'data' => $meal->fresh(),
         ], 201);
     }
 
@@ -121,16 +132,25 @@ class MontegMealController extends Controller
             'customization_groups.*.options.*.label' => 'nullable|string|max:255',
             'customization_groups.*.options.*.priceDelta' => 'nullable|numeric',
             'customization_groups.*.options.*.isDefault' => 'sometimes|boolean',
+            'topping_options' => 'nullable|array',
             'available' => 'boolean',
             'featured' => 'boolean',
+            'most_loved' => 'boolean',
+            'today_offer' => 'boolean',
+            'is_new' => 'boolean',
         ]);
 
         $meal->update($validated);
 
+        $synced = $meal->publishToApp();
+
         return response()->json([
             'success' => true,
-            'message' => 'Meal updated successfully',
-            'data' => $meal,
+            'message' => $synced
+                ? 'Meal updated and published to the app'
+                : 'Meal updated, but the app copy did not update: ' . (\App\Services\FirestoreService::lastError() ?? 'unknown reason'),
+            'firebase_synced' => $synced,
+            'data' => $meal->fresh(),
         ]);
     }
 
@@ -146,6 +166,7 @@ class MontegMealController extends Controller
         }
 
         $mealName = $meal->name;
+        $meal->unpublishFromApp();
         $meal->delete();
 
         return response()->json([

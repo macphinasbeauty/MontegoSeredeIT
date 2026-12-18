@@ -7,6 +7,7 @@ use App\Models\MontegMeal;
 use App\Models\MontegoOrder;
 use App\Services\FirestoreService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class AdminMontegoFoodsController extends Controller
 {
@@ -40,6 +41,8 @@ class AdminMontegoFoodsController extends Controller
             'featured_meals' => $featuredMeals,
             'todays_orders' => $todaysOrders,
             'total_revenue' => $totalRevenue,
+            'not_published' => MontegMeal::notPublished()->count(),
+            'firestore_configured' => FirestoreService::isConfigured(),
         ]);
     }
 
@@ -53,6 +56,8 @@ class AdminMontegoFoodsController extends Controller
         return response()->json([
             'data' => $meals,
             'count' => $meals->count(),
+            'not_published' => $meals->where('firebase_synced', false)->count(),
+            'firestore_configured' => FirestoreService::isConfigured(),
         ]);
     }
 
@@ -65,17 +70,15 @@ class AdminMontegoFoodsController extends Controller
 
         $meal = MontegMeal::create($validated);
 
-        $firebaseId = FirestoreService::writeMeal(
-            $this->toFirestoreSchema($meal),
-            null
-        );
+        $synced = $this->publishToApp($meal);
 
-        if ($firebaseId) {
-            $meal->firebase_id = $firebaseId;
-            $meal->save();
-        }
-
-        return response()->json(['data' => $meal], 201);
+        return response()->json([
+            'data' => $meal->fresh(),
+            'firebase_synced' => $synced,
+            'message' => $synced
+                ? 'Meal saved and published to the app.'
+                : 'Meal saved here, but it did not reach the app. ' . (FirestoreService::lastError() ?? ''),
+        ], 201);
     }
 
     /**
@@ -87,17 +90,15 @@ class AdminMontegoFoodsController extends Controller
 
         $meal->update($validated);
 
-        $firebaseId = FirestoreService::writeMeal(
-            $this->toFirestoreSchema($meal),
-            $meal->firebase_id
-        );
+        $synced = $this->publishToApp($meal->fresh());
 
-        if ($firebaseId && $firebaseId !== $meal->firebase_id) {
-            $meal->firebase_id = $firebaseId;
-            $meal->save();
-        }
-
-        return response()->json(['data' => $meal]);
+        return response()->json([
+            'data' => $meal->fresh(),
+            'firebase_synced' => $synced,
+            'message' => $synced
+                ? 'Meal updated and published to the app.'
+                : 'Meal updated here, but the app copy did not update. ' . (FirestoreService::lastError() ?? ''),
+        ]);
     }
 
     /**
@@ -115,42 +116,114 @@ class AdminMontegoFoodsController extends Controller
     }
 
     /**
-     * Map a MontegMeal (snake_case MySQL columns) to the camelCase schema
-     * that lib/shared/models/meal.dart and meal_service.dart expect in Firestore.
+     * Re-publish one meal to the app. Used by the per-row "Publish" action
+     * when a meal was saved while Firestore was unreachable.
      */
-    private function toFirestoreSchema(MontegMeal $meal): array
+    public function mealsPublish(MontegMeal $meal)
     {
-        return [
-            'name'                 => $meal->name,
-            'restaurant'           => $meal->restaurant,
-            'imageUrl'             => $meal->image_url,
-            'rating'               => $meal->rating ?? 0,
-            'deliveryMinutes'      => $meal->delivery_minutes ?? 30,
-            'deliveryPrice'        => $meal->delivery_price !== null
-                ? ('KSh ' . rtrim(rtrim((string) $meal->delivery_price, '0'), '.'))
-                : 'KSh 150',
-            'price'                => (float) $meal->price,
-            'description'          => $meal->description,
-            'category'             => $meal->category,
-            'cuisineTag'           => $meal->cuisine_tag,
-            'customizationGroups'  => $meal->customization_groups ?? [],
-            'toppingOptions'       => $meal->topping_options ?? [],
-            'mostLoved'            => (bool) $meal->most_loved,
-            'todayOffer'           => (bool) $meal->today_offer,
-            'isNew'                => (bool) $meal->is_new,
-            'available'            => (bool) $meal->available,
-            'featured'             => (bool) $meal->featured,
-            'createdAt'            => [
-                'timestampValue' => $meal->created_at
-                    ? $meal->created_at->toAtomString()
-                    : now()->toAtomString(),
-            ],
-        ];
+        $synced = $this->publishToApp($meal);
+
+        return response()->json([
+            'data' => $meal->fresh(),
+            'firebase_synced' => $synced,
+            'message' => $synced
+                ? 'Published to the app.'
+                : 'Could not publish. ' . (FirestoreService::lastError() ?? ''),
+        ]);
+    }
+
+    /**
+     * Prove whether this server can actually reach Firestore. Writes, reads
+     * and deletes a throwaway document so the answer is evidence, not a guess.
+     */
+    public function firestoreCheck()
+    {
+        return response()->json(FirestoreService::probe());
+    }
+
+    /**
+     * Publish every meal that has no Firestore document yet, and refresh the
+     * ones that do. This is the catch-up action for menus that drifted while
+     * the service account was missing.
+     */
+    public function mealsPublishAll()
+    {
+        $meals = MontegMeal::orderBy('id')->get();
+
+        $published = 0;
+        $failed = 0;
+        $firstError = null;
+
+        foreach ($meals as $meal) {
+            if ($this->publishToApp($meal)) {
+                $published++;
+            } else {
+                $failed++;
+                $firstError = $firstError ?: FirestoreService::lastError();
+            }
+        }
+
+        return response()->json([
+            'published' => $published,
+            'failed' => $failed,
+            'total' => $meals->count(),
+            'firestore_configured' => FirestoreService::isConfigured(),
+            'message' => $failed === 0
+                ? "All {$published} meals are live in the app."
+                : "{$published} published, {$failed} failed. " . ($firstError ?? ''),
+        ]);
+    }
+
+    /**
+     * Push one meal to Firestore and remember the document id.
+     * Returns true only when the app copy is confirmed written.
+     */
+    private function publishToApp(MontegMeal $meal): bool
+    {
+        try {
+            return $meal->publishToApp();
+        } catch (\Throwable $e) {
+            Log::error('Meal publish threw', ['meal_id' => $meal->id, 'error' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Accept "KSh 150", "KES 150", "150.00" or 150 and return 150.00 (or null).
+     * The admin form is free text because operators type the currency, but the
+     * column is numeric, so normalise before validating.
+     */
+    private function normaliseDeliveryFee($value): ?float
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (is_numeric($value)) {
+            return round((float) $value, 2);
+        }
+
+        $digits = preg_replace('/[^0-9.\-]/', '', (string) $value);
+
+        if ($digits === '' || $digits === '.' || $digits === '-') {
+            return null;
+        }
+
+        return round((float) $digits, 2);
     }
 
     private function validateMeal(Request $request): array
     {
-        return $request->validate([
+        // Normalise before validating so "KSh 150" is not a validation failure.
+        $request->merge([
+            'delivery_price' => $this->normaliseDeliveryFee($request->input('delivery_price')),
+            'delivery_minutes' => $request->filled('delivery_minutes')
+                ? (int) $request->input('delivery_minutes')
+                : null,
+        ]);
+
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'category' => 'nullable|string|max:100',
             'price' => 'required|numeric|min:0',
@@ -161,11 +234,20 @@ class AdminMontegoFoodsController extends Controller
             'image_url' => 'nullable|string|max:2048',
             'cuisine_tag' => 'nullable|string|max:100',
             'customization_groups' => 'nullable|array',
+            'topping_options' => 'nullable|array',
             'available' => 'boolean',
             'featured' => 'boolean',
             'most_loved' => 'boolean',
             'today_offer' => 'boolean',
             'is_new' => 'boolean',
         ]);
+
+        foreach (['available', 'featured', 'most_loved', 'today_offer', 'is_new'] as $flag) {
+            if ($request->has($flag)) {
+                $validated[$flag] = $request->boolean($flag);
+            }
+        }
+
+        return $validated;
     }
 }

@@ -91,6 +91,25 @@ class FirestoreService
     }
 
     /**
+     * Why the last Firestore call did not go through, if it did not.
+     * Lets the admin UI tell "Firestore is not configured" apart from
+     * "the write was rejected", instead of silently dropping the meal.
+     */
+    protected static ?string $lastError = null;
+
+    public static function lastError(): ?string
+    {
+        return static::$lastError;
+    }
+
+    public static function isConfigured(): bool
+    {
+        $sa = self::getServiceAccount();
+
+        return is_array($sa) && !empty($sa['client_email']) && !empty($sa['private_key']);
+    }
+
+    /**
      * Write order document to Firestore 'montego_orders' collection.
      * Uses order id as document name if no firebase_id present.
      */
@@ -179,6 +198,22 @@ class FirestoreService
             return ['doubleValue' => $v];
         }
         if (is_array($v)) {
+            // A single-key array that names a Firestore value type is already
+            // encoded (e.g. ['timestampValue' => '...']). Wrapping it again
+            // stored a MAP named timestampValue instead of a real Timestamp,
+            // and Firestore queries that order by that field then skip the
+            // document entirely.
+            if (count($v) === 1) {
+                $key = array_key_first($v);
+                if (in_array($key, [
+                    'nullValue', 'booleanValue', 'integerValue', 'doubleValue',
+                    'timestampValue', 'stringValue', 'bytesValue', 'referenceValue',
+                    'geoPointValue', 'arrayValue', 'mapValue',
+                ], true)) {
+                    return $v;
+                }
+            }
+
             $isAssoc = count($v) > 0 && array_keys($v) !== range(0, count($v) - 1);
             if ($isAssoc) {
                 $fields = [];
@@ -210,17 +245,28 @@ class FirestoreService
      */
     public static function writeMeal(array $mealData, ?string $docId = null): ?string
     {
+        static::$lastError = null;
+
         $sa = self::getServiceAccount();
-        if (!$sa) return null;
+        if (!$sa) {
+            static::$lastError = 'Firestore service account file not found at '
+                . (self::serviceAccountPath() ?: 'storage/firebase-service-account.json')
+                . '. The meal was saved here but cannot reach the app until it is uploaded.';
+            return null;
+        }
 
         $projectId = $sa['project_id'] ?? env('FIREBASE_PROJECT_ID');
         if (!$projectId) {
+            static::$lastError = 'Firestore project id is missing from the service account and FIREBASE_PROJECT_ID.';
             Log::error('Firestore project id not found in service account or FIREBASE_PROJECT_ID');
             return null;
         }
 
         $token = self::getAccessToken();
-        if (!$token) return null;
+        if (!$token) {
+            static::$lastError = 'Could not obtain a Google access token for Firestore. Check the service account private key and that outbound HTTPS to oauth2.googleapis.com is allowed.';
+            return null;
+        }
 
         $isNew = empty($docId);
         $docId = $docId ?: ('meal-' . Str::random(16));
@@ -252,6 +298,7 @@ class FirestoreService
         $status = self::lastHttpStatus($http_response_header ?? []);
 
         if ($result === false || $status >= 300) {
+            static::$lastError = 'Firestore rejected the meal write (HTTP ' . $status . ').';
             Log::error('Failed to write meal to Firestore', [
                 'docId' => $docId,
                 'status' => $status,
@@ -309,5 +356,144 @@ class FirestoreService
             return (int) $m[1];
         }
         return 0;
+    }
+
+    /**
+     * One-shot diagnostic for the live server: proves whether meals can reach
+     * the app at all. Writes a throwaway document to montego_meals, reads it
+     * back, checks that createdAt is a real Timestamp, then deletes it.
+     *
+     * This exists because the publish path depends on files and outbound HTTPS
+     * that cannot be checked from anywhere except the server itself.
+     */
+    public static function probe(): array
+    {
+        $steps = [];
+        $ok = true;
+
+        $path = self::serviceAccountPath();
+        $hasFile = $path && file_exists($path);
+        $steps[] = [
+            'step' => 'Service account file',
+            'ok' => $hasFile,
+            'detail' => $hasFile ? $path : 'Not found at ' . ($path ?: 'storage/firebase-service-account.json'),
+        ];
+
+        if (!$hasFile) {
+            return ['ok' => false, 'steps' => $steps, 'summary' => 'Meals cannot reach the app: the service account file is missing.'];
+        }
+
+        $sa = self::getServiceAccount();
+        $projectId = $sa['project_id'] ?? env('FIREBASE_PROJECT_ID');
+        $steps[] = [
+            'step' => 'Project id',
+            'ok' => (bool) $projectId,
+            'detail' => $projectId ?: 'Missing from the service account and FIREBASE_PROJECT_ID',
+        ];
+
+        if (!$projectId) {
+            return ['ok' => false, 'steps' => $steps, 'summary' => 'Meals cannot reach the app: no Firestore project id.'];
+        }
+
+        $token = self::getAccessToken();
+        $steps[] = [
+            'step' => 'Google access token',
+            'ok' => (bool) $token,
+            'detail' => $token
+                ? 'Obtained (the private key signs correctly and HTTPS to Google works)'
+                : 'Failed. Check the private key and that outbound HTTPS to oauth2.googleapis.com is allowed.',
+        ];
+
+        if (!$token) {
+            return ['ok' => false, 'steps' => $steps, 'summary' => 'Meals cannot reach the app: Google refused the credentials.'];
+        }
+
+        $base = "https://firestore.googleapis.com/v1/projects/{$projectId}/databases/(default)/documents/montego_meals";
+        $docId = 'probe-' . Str::lower(Str::random(12));
+        $url = $base . '/' . urlencode($docId);
+
+        $body = json_encode(['fields' => [
+            'name' => ['stringValue' => 'Connection probe'],
+            'createdAt' => ['timestampValue' => now()->toAtomString()],
+        ]]);
+
+        [$status, $decoded] = self::httpJson('PATCH', $url, $token, $body);
+        $steps[] = [
+            'step' => 'Write a test meal',
+            'ok' => $status >= 200 && $status < 300,
+            'detail' => $status >= 200 && $status < 300 ? 'Accepted' : 'HTTP ' . $status . ' ' . self::shortError($decoded),
+        ];
+
+        if ($status < 200 || $status >= 300) {
+            $ok = false;
+        }
+
+        if ($ok) {
+            [$readStatus, $read] = self::httpJson('GET', $url, $token);
+            $createdAt = $read['fields']['createdAt'] ?? null;
+            $isTimestamp = is_array($createdAt) && array_key_exists('timestampValue', $createdAt);
+
+            $steps[] = [
+                'step' => 'Read it back',
+                'ok' => $readStatus === 200,
+                'detail' => $readStatus === 200 ? 'Document found' : 'HTTP ' . $readStatus,
+            ];
+            $steps[] = [
+                'step' => 'createdAt field type',
+                'ok' => $isTimestamp,
+                'detail' => $isTimestamp
+                    ? 'Timestamp (the app can sort by it)'
+                    : 'Not a Timestamp (' . json_encode($createdAt) . '). The app will skip this meal in ordered queries.',
+            ];
+
+            if (!$isTimestamp) {
+                $ok = false;
+            }
+        }
+
+        [$delStatus] = self::httpJson('DELETE', $url, $token);
+        $steps[] = [
+            'step' => 'Delete the test meal',
+            'ok' => $delStatus >= 200 && $delStatus < 300,
+            'detail' => $delStatus >= 200 && $delStatus < 300 ? 'Cleaned up' : 'HTTP ' . $delStatus,
+        ];
+
+        return [
+            'ok' => $ok,
+            'steps' => $steps,
+            'summary' => $ok
+                ? 'Firestore is reachable and meals published from here will appear in the app.'
+                : 'Firestore is reachable but something above failed. See the step marked as failed.',
+        ];
+    }
+
+    private static function shortError($decoded): string
+    {
+        if (is_array($decoded) && isset($decoded['error']['message'])) {
+            return (string) $decoded['error']['message'];
+        }
+
+        return '';
+    }
+
+    private static function httpJson(string $method, string $url, string $token, ?string $body = null): array
+    {
+        $opts = [
+            'http' => [
+                'method' => $method,
+                'header' => "Content-Type: application/json\r\nAuthorization: Bearer {$token}\r\n",
+                'timeout' => 15,
+                'ignore_errors' => true,
+            ],
+        ];
+
+        if ($body !== null) {
+            $opts['http']['content'] = $body;
+        }
+
+        $result = @file_get_contents($url, false, stream_context_create($opts));
+        $status = self::lastHttpStatus($http_response_header ?? []);
+
+        return [$status, json_decode((string) $result, true)];
     }
 }
