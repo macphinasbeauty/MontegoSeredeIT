@@ -110,6 +110,84 @@ class FirestoreService
     }
 
     /**
+     * The service account decides which project meals are written to. If that
+     * differs from the project the app is configured for, every write succeeds
+     * and no meal ever appears in the app.
+     */
+    public static function projectMismatch(): ?array
+    {
+        $sa = self::getServiceAccount();
+        $serviceAccountProject = $sa['project_id'] ?? null;
+        $appProject = config('services.firebase.web.projectId') ?: env('FIREBASE_PROJECT_ID');
+
+        if (!$serviceAccountProject || !$appProject) {
+            return null;
+        }
+
+        if ($serviceAccountProject === $appProject) {
+            return null;
+        }
+
+        return ['service_account' => $serviceAccountProject, 'app' => $appProject];
+    }
+
+    /**
+     * Run the query the app runs for its menu: available meals, newest first.
+     * Reading a document by path (what probe() did before) proves nothing about
+     * whether the app's listener will see it, so ask Firestore the same question
+     * the app asks.
+     */
+    public static function mealsVisibleToApp(int $limit = 10): array
+    {
+        $sa = self::getServiceAccount();
+        $projectId = $sa['project_id'] ?? env('FIREBASE_PROJECT_ID');
+        if (!$sa || !$projectId) {
+            return ['ok' => false, 'error' => 'No service account or project id', 'ids' => []];
+        }
+
+        $token = self::getAccessToken();
+        if (!$token) {
+            return ['ok' => false, 'error' => 'No Google access token', 'ids' => []];
+        }
+
+        $url = "https://firestore.googleapis.com/v1/projects/{$projectId}/databases/(default)/documents:runQuery";
+
+        $body = json_encode(['structuredQuery' => [
+            'from' => [['collectionId' => 'montego_meals']],
+            'where' => ['fieldFilter' => [
+                'field' => ['fieldPath' => 'available'],
+                'op' => 'EQUAL',
+                'value' => ['booleanValue' => true],
+            ]],
+            'orderBy' => [['field' => ['fieldPath' => 'createdAt'], 'direction' => 'DESCENDING']],
+            'limit' => $limit,
+        ]]);
+
+        [$status, $decoded] = self::httpJson('POST', $url, $token, $body);
+
+        if ($status !== 200 || !is_array($decoded)) {
+            return ['ok' => false, 'error' => self::shortError($decoded) . " (HTTP {$status})", 'ids' => []];
+        }
+
+        $ids = [];
+        foreach ($decoded as $row) {
+            if (isset($row['error'])) {
+                $error = $row['error'];
+                return [
+                    'ok' => false,
+                    'error' => trim(($error['status'] ?? '') . ' ' . ($error['message'] ?? '')),
+                    'ids' => [],
+                ];
+            }
+            if (!empty($row['document']['name'])) {
+                $ids[] = basename($row['document']['name']);
+            }
+        }
+
+        return ['ok' => true, 'error' => null, 'ids' => $ids];
+    }
+
+    /**
      * Write order document to Firestore 'montego_orders' collection.
      * Uses order id as document name if no firebase_id present.
      */
@@ -395,6 +473,19 @@ class FirestoreService
             return ['ok' => false, 'steps' => $steps, 'summary' => 'Meals cannot reach the app: no Firestore project id.'];
         }
 
+        $mismatch = self::projectMismatch();
+        $steps[] = [
+            'step' => 'Service account writes to the app project',
+            'ok' => $mismatch === null,
+            'detail' => $mismatch
+                ? "The service account belongs to '{$mismatch['service_account']}' but the app is configured for '{$mismatch['app']}'. Writes land in the wrong project, so new meals never reach the app."
+                : "Yes, both are '{$projectId}'",
+        ];
+
+        if ($mismatch) {
+            $ok = false;
+        }
+
         $token = self::getAccessToken();
         $steps[] = [
             'step' => 'Google access token',
@@ -458,11 +549,25 @@ class FirestoreService
             'detail' => $delStatus >= 200 && $delStatus < 300 ? 'Cleaned up' : 'HTTP ' . $delStatus,
         ];
 
+        $visible = self::mealsVisibleToApp(10);
+        $steps[] = [
+            'step' => 'The menu query the app runs',
+            'ok' => $visible['ok'],
+            'detail' => $visible['ok']
+                ? (count($visible['ids']) . ' meal(s) returned' . ($visible['ids'] ? ': ' . implode(', ', array_slice($visible['ids'], 0, 5)) : ' (nothing matches yet)'))
+                : 'Query failed: ' . $visible['error'],
+        ];
+
+        if (!$visible['ok']) {
+            $ok = false;
+        }
+
         return [
             'ok' => $ok,
             'steps' => $steps,
+            'visible_meal_ids' => $visible['ids'],
             'summary' => $ok
-                ? 'Firestore is reachable and meals published from here will appear in the app.'
+                ? 'Firestore is reachable from this server and the app\'s own menu query returns meals.'
                 : 'Firestore is reachable but something above failed. See the step marked as failed.',
         ];
     }

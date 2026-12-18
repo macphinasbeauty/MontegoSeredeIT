@@ -138,7 +138,43 @@ class AdminMontegoFoodsController extends Controller
      */
     public function firestoreCheck()
     {
-        return response()->json(FirestoreService::probe());
+        $result = FirestoreService::probe();
+
+        // The decisive question: is the meal that was just saved one of the
+        // documents the app's menu query returns?
+        $newest = MontegMeal::latest('id')->first();
+
+        if ($newest) {
+            $visible = $result['visible_meal_ids'] ?? [];
+            $inApp = $newest->firebase_id && in_array($newest->firebase_id, $visible, true);
+
+            if (!$newest->available) {
+                $detail = 'It is marked unavailable, so the app hides it on purpose. Toggle it available to show it.';
+                $okStep = true;
+            } elseif ($inApp) {
+                $detail = 'Its app copy (' . $newest->firebase_id . ') is returned by the app menu query. If the phone still shows the old menu, the app is caching: pull to refresh or reopen it.';
+                $okStep = true;
+            } elseif ($newest->firebase_id) {
+                $detail = 'The app copy exists (' . $newest->firebase_id . ') but the app menu query does not return it. Compare the fields in the steps above; a missing index, a different project or a field type the app filters on will do this.';
+                $okStep = false;
+            } else {
+                $detail = 'It was never written to Firestore. Use "Publish all to app".';
+                $okStep = false;
+            }
+
+            $result['steps'][] = [
+                'step' => 'Newest saved meal: ' . $newest->name,
+                'ok' => $okStep,
+                'detail' => $detail,
+            ];
+
+            if (!$okStep) {
+                $result['ok'] = false;
+                $result['summary'] = 'The newest meal is saved here but the app cannot see it. The last step says why.';
+            }
+        }
+
+        return response()->json($result);
     }
 
     /**
