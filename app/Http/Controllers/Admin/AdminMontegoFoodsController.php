@@ -145,17 +145,17 @@ class AdminMontegoFoodsController extends Controller
         $newest = MontegMeal::latest('id')->first();
 
         if ($newest) {
-            $visible = $result['visible_meal_ids'] ?? [];
-            $inApp = $newest->firebase_id && in_array($newest->firebase_id, $visible, true);
+            $stream = $result['visible_meal_ids'] ?? [];
+            $inStream = $newest->firebase_id && in_array($newest->firebase_id, $stream, true);
 
             if (!$newest->available) {
                 $detail = 'It is marked unavailable, so the app hides it on purpose. Toggle it available to show it.';
                 $okStep = true;
-            } elseif ($inApp) {
-                $detail = 'Its app copy (' . $newest->firebase_id . ') is returned by the app menu query. If the phone still shows the old menu, the app is caching: pull to refresh or reopen it.';
+            } elseif ($inStream) {
+                $detail = 'Its app copy (' . $newest->firebase_id . ') is in the newest-first stream the app listens to. If the phone still does not show it, the app is filtering on a field this check cannot see, or holding a cached menu: pull to refresh or reopen it.';
                 $okStep = true;
             } elseif ($newest->firebase_id) {
-                $detail = 'The app copy exists (' . $newest->firebase_id . ') but the app menu query does not return it. Compare the fields in the steps above; a missing index, a different project or a field type the app filters on will do this.';
+                $detail = 'Its app copy exists (' . $newest->firebase_id . ') but it is not among the newest meals ordered by createdAt, so the app sorts past it. Check that the document carries a Timestamp createdAt, and whether an older meal was republished after it.';
                 $okStep = false;
             } else {
                 $detail = 'It was never written to Firestore. Use "Publish all to app".';

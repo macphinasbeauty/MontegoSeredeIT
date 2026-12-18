@@ -137,7 +137,16 @@ class FirestoreService
      * whether the app's listener will see it, so ask Firestore the same question
      * the app asks.
      */
-    public static function mealsVisibleToApp(int $limit = 10): array
+    /**
+     * Run the query the app's menu listener runs and return the document ids.
+     *
+     * $availableOnly = null lists every meal newest-first, which needs no
+     * composite index. Passing true adds the availability filter, and that
+     * combination is what Firestore demands an index for, so the two are
+     * checked separately: a failing filtered query must not be mistaken for a
+     * broken write.
+     */
+    public static function mealsVisibleToApp(int $limit = 10, ?bool $availableOnly = null): array
     {
         $sa = self::getServiceAccount();
         $projectId = $sa['project_id'] ?? env('FIREBASE_PROJECT_ID');
@@ -152,32 +161,32 @@ class FirestoreService
 
         $url = "https://firestore.googleapis.com/v1/projects/{$projectId}/databases/(default)/documents:runQuery";
 
-        $body = json_encode(['structuredQuery' => [
+        $query = [
             'from' => [['collectionId' => 'montego_meals']],
-            'where' => ['fieldFilter' => [
+            'orderBy' => [['field' => ['fieldPath' => 'createdAt'], 'direction' => 'DESCENDING']],
+            'limit' => $limit,
+        ];
+
+        if ($availableOnly === true) {
+            $query['where'] = ['fieldFilter' => [
                 'field' => ['fieldPath' => 'available'],
                 'op' => 'EQUAL',
                 'value' => ['booleanValue' => true],
-            ]],
-            'orderBy' => [['field' => ['fieldPath' => 'createdAt'], 'direction' => 'DESCENDING']],
-            'limit' => $limit,
-        ]]);
+            ]];
+        }
 
-        [$status, $decoded] = self::httpJson('POST', $url, $token, $body);
+        [$status, $decoded] = self::httpJson('POST', $url, $token, json_encode(['structuredQuery' => $query]));
 
         if ($status !== 200 || !is_array($decoded)) {
-            return ['ok' => false, 'error' => self::shortError($decoded) . " (HTTP {$status})", 'ids' => []];
+            $text = self::errorText($decoded) ?: 'Firestore rejected the query without a message';
+            return ['ok' => false, 'error' => $text . " (HTTP {$status})", 'ids' => []];
         }
 
         $ids = [];
         foreach ($decoded as $row) {
             if (isset($row['error'])) {
-                $error = $row['error'];
-                return [
-                    'ok' => false,
-                    'error' => trim(($error['status'] ?? '') . ' ' . ($error['message'] ?? '')),
-                    'ids' => [],
-                ];
+                $text = self::errorText(['error' => $row['error']]) ?: 'Firestore rejected the query';
+                return ['ok' => false, 'error' => $text, 'ids' => []];
             }
             if (!empty($row['document']['name'])) {
                 $ids[] = basename($row['document']['name']);
@@ -185,6 +194,43 @@ class FirestoreService
         }
 
         return ['ok' => true, 'error' => null, 'ids' => $ids];
+    }
+
+    /**
+     * Firestore reports query errors as either {error:{...}} or [{error:{...}}],
+     * and puts the index-creation link in details[].metadata. All of it is
+     * worth showing: the message alone rarely says what to do.
+     */
+    private static function errorText($decoded): string
+    {
+        $error = null;
+
+        if (is_array($decoded)) {
+            if (isset($decoded['error']) && is_array($decoded['error'])) {
+                $error = $decoded['error'];
+            } elseif (isset($decoded[0]['error']) && is_array($decoded[0]['error'])) {
+                $error = $decoded[0]['error'];
+            }
+        }
+
+        if (!$error) {
+            return '';
+        }
+
+        $text = implode(': ', array_filter([$error['status'] ?? null, $error['message'] ?? null]));
+
+        foreach ((array) ($error['details'] ?? []) as $detail) {
+            if (!is_array($detail)) {
+                continue;
+            }
+            foreach ((array) ($detail['metadata'] ?? []) as $value) {
+                if (is_string($value) && str_contains($value, 'http')) {
+                    $text .= ' | Create the index here: ' . $value;
+                }
+            }
+        }
+
+        return trim($text);
     }
 
     /**
@@ -549,12 +595,14 @@ class FirestoreService
             'detail' => $delStatus >= 200 && $delStatus < 300 ? 'Cleaned up' : 'HTTP ' . $delStatus,
         ];
 
+        // Newest first, no filter: this needs no composite index, so a failure
+        // here is a real problem rather than a missing index.
         $visible = self::mealsVisibleToApp(10);
         $steps[] = [
-            'step' => 'The menu query the app runs',
+            'step' => 'Menu documents, newest first',
             'ok' => $visible['ok'],
             'detail' => $visible['ok']
-                ? (count($visible['ids']) . ' meal(s) returned' . ($visible['ids'] ? ': ' . implode(', ', array_slice($visible['ids'], 0, 5)) : ' (nothing matches yet)'))
+                ? (count($visible['ids']) . ' meal(s) returned' . ($visible['ids'] ? ': ' . implode(', ', array_slice($visible['ids'], 0, 5)) : ' (no meal has a createdAt yet)'))
                 : 'Query failed: ' . $visible['error'],
         ];
 
@@ -562,12 +610,24 @@ class FirestoreService
             $ok = false;
         }
 
+        // The same query with the availability filter. Firestore wants a
+        // composite index for that combination, so a failure is reported here
+        // but does not condemn the write.
+        $filtered = self::mealsVisibleToApp(10, true);
+        $steps[] = [
+            'step' => 'Same query with the available filter',
+            'ok' => $filtered['ok'],
+            'detail' => $filtered['ok']
+                ? (count($filtered['ids']) . ' meal(s) returned')
+                : 'Query failed: ' . $filtered['error'],
+        ];
+
         return [
             'ok' => $ok,
             'steps' => $steps,
             'visible_meal_ids' => $visible['ids'],
             'summary' => $ok
-                ? 'Firestore is reachable from this server and the app\'s own menu query returns meals.'
+                ? 'Firestore is reachable from this server and the newest-first meal stream the app listens to returns ' . count($visible['ids']) . ' meal(s).'
                 : 'Firestore is reachable but something above failed. See the step marked as failed.',
         ];
     }
